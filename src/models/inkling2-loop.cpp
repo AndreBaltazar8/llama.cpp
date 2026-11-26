@@ -96,9 +96,13 @@ llama_model_inkling2_loop::graph::graph(const llm_graph_params & params) : llama
         // the bank of the previous pass: its blocks after the first core block, and its output
         std::vector<ggml_tensor *> bank;
         ggml_tensor * bank_out = nullptr;
+        mix_bank shared = {};
         if (pass > 0) {
             bank.assign(blocks.begin() + prelude_blocks.size() + 1, blocks.end());
             bank_out = cur;
+            if (n_tokens == 1 && m.n_devices() == 1 && m.n_gpu_layers() >= m.hparams.n_layer()) {
+                shared = prepare_mix(bank, bank_out);
+            }
             cur = prelude;
             blocks = prelude_blocks;
         }
@@ -110,7 +114,8 @@ llama_model_inkling2_loop::graph::graph(const llm_graph_params & params) : llama
                 continue;
             }
             const auto & loop = m.loop_layers[ip - start];
-            cur = build_layer(il, ip, cur, blocks, mix(bank, bank_out, loop.msg_query), &loop);
+            cur = build_layer(il, ip, cur, blocks,
+                    shared.rows ? mix(shared, loop.msg_query) : mix(bank, bank_out, loop.msg_query), &loop);
         }
     }
 
